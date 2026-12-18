@@ -678,6 +678,9 @@ function restoreDraft() {
     });
   }
   renderItems();
+  document.querySelectorAll("[data-now]").forEach(function (btn) {
+    if ($(btn.dataset.now).value) btn.style.display = "none";
+  });
   showDraftBar("已恢復今天的暫存" + (d.photosDropped ? "（照片未暫存，請重新加入）" : "") +
     "，繼續填完再按確認送出。");
   if (d.step && d.step > 1) goStep(Math.min(3, d.step));
@@ -704,7 +707,10 @@ function init() {
     try { localStorage.setItem("constructionFormName", $("fName").value.trim()); } catch (e) {}
   });
   document.querySelectorAll("[data-now]").forEach(function (btn) {
-    btn.addEventListener("click", function () { $(btn.dataset.now).value = nowTimeStr(); });
+    btn.addEventListener("click", function () {
+      $(btn.dataset.now).value = nowTimeStr();
+      btn.style.display = "none"; /* 按過就消失，防誤觸；要改時間自己手動調 */
+    });
   });
   var wbox = $("weatherBox");
   WEATHERS.forEach(function (w) {
@@ -755,6 +761,7 @@ function init() {
     state.submitted = false; state.weather = "";
     state.items = [newItem()]; renderItems();
     ["fStart", "fRestStart", "fRestEnd", "fEnd", "fNotes"].forEach(function (id) { $(id).value = ""; });
+    document.querySelectorAll("[data-now]").forEach(function (btn) { btn.style.display = ""; });
     $("fDate").value = todayStr(); $("fWorkers").value = "1";
     $("weatherBox").querySelectorAll("button").forEach(function (x) { x.classList.remove("selected"); });
     $("successBox").classList.add("hidden");
