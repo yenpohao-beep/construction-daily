@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>施工人員每日填寫</title>
+<!--
+  ============================================================
+  設定區（部署前只改這裡）
+  LIFF_ID：LINE Developers 建立 LIFF app 後取得，填入後在 LINE 內
+           開啟會自動帶入填寫人姓名。留空也能在一般瀏覽器填寫。
+  SUBMIT_ENDPOINT：現有 Google Apps Script 接收端點。
+  存取碼：不在這裡寫、也不寫進公開儲存庫。存取碼只放在 Yen 傳給
+           工人的完整連結 ?key= 裡，送出時隨資料送到 Apps Script，
+           由 Apps Script 用 Script Property 比對。工人不用打任何東西。
+  ============================================================
+-->
+<script>
+  window.FORM_CONFIG = {
+    LIFF_ID: "", // ← 填入 LIFF ID，例如 "1234567890-AbCdEfGh"
+    SUBMIT_ENDPOINT: "https://script.google.com/macros/s/AKfycbzdAV14H4IycUzLyVsaicXVptx7M6Z512O3l97T5O-qBHLkRVjnXjkWhPxp1xYgW1MrHA/exec"
+  };
+</script>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+  :root{
+    --bg:#f4f4f4; --card:#ffffff; --ink:#111111; --muted:#666666;
+    --line:#c9c9c9; --field-bg:#ffffff; --field-border:#555555;
+    --black:#111111; --gray-btn:#e7e7e7;
+    --red-bg:#f6e7e5; --red-ink:#8c3b36; --red-border:#c08a85;
+    --yellow-bg:#f7ecc4; --yellow-ink:#6f5712; --yellow-border:#d3ba6a;
+    --radius:14px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0; overflow-x:hidden; max-width:100%;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+    font-size:17px; line-height:1.5;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  .wrap{width:100%; max-width:640px; margin:0 auto; padding:16px 14px 110px;}
+  header{margin:6px 2px 14px;}
+  .project-banner{
+    display:none; background:var(--black); color:#fff; border-radius:var(--radius);
+    padding:16px; font-size:26px; font-weight:800; text-align:center;
+    word-break:break-word; margin-bottom:12px;
+  }
+  h1{font-size:24px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:15px; margin:0;}
+  .steps{display:flex; gap:8px; margin:16px 0 14px;}
+  .step-dot{
+    flex:1; min-width:0; text-align:center; padding:10px 2px; border-radius:999px;
+    background:var(--gray-btn); color:var(--muted); font-size:15px; font-weight:700;
+    border:2px solid transparent; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .step-dot.active{background:var(--black); color:#fff;}
+  .step-dot.done{background:#fff; color:var(--ink); border-color:var(--black);}
+  section.card{
+    background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    padding:18px 16px; margin-bottom:14px;
+  }
+  section.card h2{font-size:20px; margin:0 0 14px;}
+  label.field{display:block; margin-bottom:16px;}
+  label.field > span{display:block; font-weight:700; margin-bottom:7px;}
+  .req{color:var(--red-ink); font-weight:800;}
+  input[type="text"],input[type="date"],input[type="time"],input[type="number"],textarea{
+    width:100%; min-width:0; max-width:100%;
+    font-size:17px; font-family:inherit; color:var(--ink);
+    background:var(--field-bg); border:2px solid var(--field-border);
+    border-radius:10px; padding:13px 12px; min-height:52px;
+    appearance:none; -webkit-appearance:none;
+  }
+  textarea{min-height:96px; resize:vertical;}
+  input:focus,textarea:focus{outline:3px solid #999; outline-offset:1px; border-color:#000;}
+  input.invalid,textarea.invalid{border-color:var(--red-border); background:var(--red-bg);}
+  .time-row{display:flex; gap:8px; align-items:stretch;}
+  .time-row input{flex:1 1 auto;}
+  button{
+    font-family:inherit; font-size:17px; font-weight:700; cursor:pointer;
+    border-radius:10px; border:2px solid var(--black);
+    min-height:52px; padding:12px 16px; background:#fff; color:var(--ink);
+  }
+  button:active{transform:translateY(1px);}
+  button:disabled{opacity:.45; cursor:default; transform:none;}
+  .btn-now{flex:0 0 auto; background:var(--gray-btn); border-color:#888;}
+  .btn-primary{background:var(--black); color:#fff; width:100%; font-size:19px; min-height:60px;}
+  .btn-secondary{background:#fff; width:100%;}
+  .btn-delete{background:var(--red-bg); color:var(--red-ink); border-color:var(--red-border);}
+  .btn-reminder{background:var(--yellow-bg); color:var(--yellow-ink); border-color:var(--yellow-border);}
+  .weather{display:flex; flex-wrap:wrap; gap:8px;}
+  .weather button{flex:1 1 30%; min-width:0; background:#fff; border-color:#888;}
+  .weather button.selected{background:var(--black); color:#fff; border-color:var(--black);}
+  .stepper{display:flex; align-items:stretch; gap:8px;}
+  .stepper button{flex:0 0 64px; font-size:26px; background:var(--gray-btn); border-color:#888;}
+  .stepper input{flex:1 1 auto; text-align:center; font-size:20px; font-weight:800;}
+  .item-card{
+    border:2px solid var(--line); border-radius:var(--radius);
+    padding:16px 14px 6px; margin-bottom:16px; background:#fafafa;
+  }
+  .item-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;}
+  .item-head strong{font-size:19px;}
+  .item-head .btn-delete{min-height:44px; padding:8px 12px; font-size:15px;}
+  .photo-count{font-weight:700; margin:4px 0 10px;}
+  .photo-grid{display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;}
+  .photo-cell{position:relative; width:calc(33.333% - 7px); min-width:0;}
+  .photo-cell img{
+    display:block; width:100%; aspect-ratio:1/1; object-fit:cover;
+    border-radius:10px; border:1px solid var(--line); background:#ddd;
+  }
+  .photo-del{
+    position:absolute; top:5px; right:5px; width:38px; height:38px; min-height:38px;
+    padding:0; border-radius:999px; font-size:19px; line-height:1;
+    background:var(--red-bg); color:var(--red-ink); border-color:var(--red-border);
+  }
+  .photo-name{font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:3px;}
+  .add-photo{width:100%; background:var(--gray-btn); border-color:#888; margin-bottom:14px;}
+  .notice{
+    display:none; border-radius:var(--radius); padding:14px 16px; margin-bottom:14px;
+    font-weight:700; word-break:break-word;
+  }
+  .notice.show{display:block;}
+  .notice.warn{background:var(--yellow-bg); color:var(--yellow-ink); border:2px solid var(--yellow-border);}
+  .notice.error{background:var(--red-bg); color:var(--red-ink); border:2px solid var(--red-border);}
+  .notice button{margin-top:10px; width:100%;}
+  .error-list{margin:8px 0 0; padding-left:22px;}
+  .error-list button{
+    min-height:44px; padding:6px 10px; margin:4px 0; font-size:16px;
+    background:#fff; border-color:var(--red-border); color:var(--red-ink);
+  }
+  .summary{margin:0; padding:0; list-style:none;}
+  .summary li{padding:9px 0; border-bottom:1px solid #e2e2e2; word-break:break-word;}
+  .summary li:last-child{border-bottom:none;}
+  .summary b{display:inline-block; min-width:96px; color:var(--muted); font-weight:700;}
+  .nav{
+    position:fixed; left:0; right:0; bottom:0; z-index:10;
+    background:rgba(255,255,255,.96); border-top:1px solid var(--line);
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+  }
+  .nav-inner{max-width:640px; margin:0 auto; display:flex; gap:10px;}
+  .nav .btn-secondary{flex:0 0 34%; width:auto;}
+  .nav .btn-primary{flex:1 1 auto; width:auto;}
+  .hidden{display:none !important;}
+  .success{text-align:center; padding:44px 18px;}
+  .success .big{font-size:84px; line-height:1.1;}
+  .success h2{font-size:28px; margin:10px 0;}
+  .progress{font-weight:700; text-align:center; margin:10px 0; min-height:26px;}
+  @media (max-width:380px){
+    .photo-cell{width:calc(50% - 5px);}
+    .step-dot{font-size:14px;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <div class="project-banner" id="projectBanner"></div>
+    <h1>施工人員每日填寫</h1>
+    <p class="sub">依序填三步，最後按「確認送出」就完成。</p>
+  </header>
+
+  <div class="steps" aria-label="填寫進度">
+    <div class="step-dot active" id="dot1">1 基本資料</div>
+    <div class="step-dot" id="dot2">2 施工項目</div>
+    <div class="step-dot" id="dot3">3 確認送出</div>
+  </div>
+
+  <div class="notice warn" id="keyBanner" role="alert"></div>
+  <div class="notice warn" id="topNotice" role="alert"></div>
+
+  <!-- Step 1 -->
+  <section class="card" id="step1">
+    <h2>第 1 步：基本資料</h2>
+
+    <label class="field">
+      <span>填寫人 <span class="req">＊必填</span></span>
+      <input type="text" id="fName" autocomplete="name" placeholder="請輸入姓名">
+    </label>
+
+    <label class="field">
+      <span>日期 <span class="req">＊必填</span></span>
+      <input type="date" id="fDate">
+    </label>
+
+    <label class="field"><span>上班時間</span>
+      <span class="time-row"><input type="time" id="fStart"><button type="button" class="btn-now" data-now="fStart">現在</button></span>
+    </label>
+    <label class="field"><span>休息開始</span>
+      <span class="time-row"><input type="time" id="fRestStart"><button type="button" class="btn-now" data-now="fRestStart">現在</button></span>
+    </label>
+    <label class="field"><span>休息結束</span>
+      <span class="time-row"><input type="time" id="fRestEnd"><button type="button" class="btn-now" data-now="fRestEnd">現在</button></span>
+    </label>
+    <label class="field"><span>下班時間</span>
+      <span class="time-row"><input type="time" id="fEnd"><button type="button" class="btn-now" data-now="fEnd">現在</button></span>
+    </label>
+
+    <div class="field" style="margin-bottom:16px;">
+      <span style="display:block;font-weight:700;margin-bottom:7px;">天氣</span>
+      <div class="weather" id="weatherBox"></div>
+    </div>
+
+    <label class="field">
+      <span>出工人數</span>
+      <span class="stepper">
+        <button type="button" id="workerMinus" aria-label="減少出工人數">−</button>
+        <input type="number" id="fWorkers" inputmode="numeric" min="0" step="1" value="1">
+        <button type="button" id="workerPlus" aria-label="增加出工人數">＋</button>
+      </span>
+    </label>
+  </section>
+
+  <!-- Step 2 -->
+  <section class="card hidden" id="step2">
+    <h2>第 2 步：施工項目</h2>
+    <p class="sub" style="margin-bottom:14px;">每一項施工填一張卡片，照片加在自己的項目裡。可以新增很多項目。</p>
+    <div id="itemsBox"></div>
+    <button type="button" class="btn-secondary" id="addItemBtn">＋ 新增施工項目</button>
+    <div class="progress" id="photoProgress" aria-live="polite"></div>
+  </section>
+
+  <!-- Step 3 -->
+  <section class="card hidden" id="step3">
+    <h2>第 3 步：備註與確認</h2>
+    <label class="field">
+      <span>備註</span>
+      <textarea id="fNotes" placeholder="有需要補充的寫在這裡，沒有就留空"></textarea>
+    </label>
+    <h2 style="margin-top:20px;">送出前檢查</h2>
+    <div class="notice error" id="errorBox" role="alert"></div>
+    <ul class="summary" id="summaryBox"></ul>
+    <div class="progress" id="submitProgress" aria-live="polite"></div>
+    <div class="notice error" id="failBox" role="alert"></div>
+  </section>
+
+  <!-- Success -->
+  <section class="card success hidden" id="successBox">
+    <div class="big">✅</div>
+    <h2>送出成功！</h2>
+    <p class="sub" id="successText"></p>
+    <p style="margin-top:22px;"><button type="button" class="btn-secondary" id="againBtn">再填一筆</button></p>
+  </section>
+</div>
+
+<nav class="nav" id="navBar">
+  <div class="nav-inner">
+    <button type="button" class="btn-secondary hidden" id="backBtn">上一步</button>
+    <button type="button" class="btn-primary" id="nextBtn">下一步</button>
+  </div>
+</nav>
+
+<script>
+"use strict";
+/* PURE-LOGIC-START */
+/* 純邏輯（可獨立測試）：照片累積/刪除、必填驗證、存取碼解析 */
+/* 讀網址參數；LIFF 會把附加參數包在 liff.state 裡，一併處理 */
+function getQueryParam(search, name) {
+  var params = new URLSearchParams(search || "");
+  var direct = params.get(name);
+  if (direct !== null) return direct;
+  var stateParam = params.get("liff.state");
+  if (stateParam) {
+    var inner = stateParam.charAt(0) === "?" ? stateParam.slice(1) : stateParam;
+    var v = new URLSearchParams(inner).get(name);
+    if (v !== null) return v;
+  }
+  return "";
+}
+function parseAccessKey(search) {
+  return String(getQueryParam(search, "key") || "").trim();
+}
+/* 缺存取碼就擋送出：回傳錯誤物件，有碼回傳 null。實際比對在 Apps Script。 */
+function accessKeyError(accessKey) {
+  if (accessKey && String(accessKey).trim()) return null;
+  return { step: 0, fieldId: "keyBanner",
+    label: "這個連結不完整，缺少存取碼，無法送出" };
+}
+function addPhotoEntries(item, entries) {
+  for (var i = 0; i < entries.length; i++) item.photos.push(entries[i]);
+  return item.photos.length;
+}
+function removePhotoEntry(item, photoId) {
+  var before = item.photos.length;
+  item.photos = item.photos.filter(function (p) { return p.id !== photoId; });
+  return before - item.photos.length;
+}
+function validateFormData(data) {
+  var errors = [];
+  if (!data.name || !String(data.name).trim())
+    errors.push({ step: 1, fieldId: "fName", label: "第 1 步「填寫人」還沒填" });
+  if (!data.date)
+    errors.push({ step: 1, fieldId: "fDate", label: "第 1 步「日期」還沒填" });
+  var hasItem = (data.items || []).some(function (it) {
+    return it && it.title && String(it.title).trim();
+  });
+  if (!hasItem)
+    errors.push({ step: 2, fieldId: "itemTitle0", label: "第 2 步至少填一個「施工項目」" });
+  (data.items || []).forEach(function (it, idx) {
+    var anyOther = ["scope", "content", "quantity", "description"].some(function (k) {
+      return it[k] && String(it[k]).trim();
+    }) || (it.photos && it.photos.length > 0);
+    if (anyOther && !(it.title && String(it.title).trim()))
+      errors.push({ step: 2, fieldId: "itemTitle" + idx,
+        label: "第 2 步「施工項目 " + (idx + 1) + "」的施工項目名稱還沒填" });
+  });
+  return errors;
+}
+/* PURE-LOGIC-END */
+
+var CONFIG = window.FORM_CONFIG || { LIFF_ID: "", SUBMIT_ENDPOINT: "" };
+var WEATHERS = ["晴", "多雲", "陰", "小雨", "大雨", "雷雨"];
+var ITEM_FIELDS = [
+  { key: "title",       label: "施工項目", required: true,  placeholder: "例如：花台整修" },
+  { key: "scope",       label: "施工範圍", required: false, placeholder: "例如：明謹樓前花台東側" },
+  { key: "content",     label: "施工內容", required: false, placeholder: "今天做了什麼" },
+  { key: "quantity",    label: "施工數量", required: false, placeholder: "例如：12 平方公尺" },
+  { key: "description", label: "施工說明", required: false, placeholder: "補充說明" }
+];
+var state = {
+  step: 1, project: "", accessKey: "", weather: "",
+  submitting: false, submitted: false,
+  items: [], seq: 0
+};
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function todayStr() {
+  var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function nowTimeStr() {
+  var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+  return p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function showNotice(text) {
+  var n = $("topNotice");
+  if (!text) { n.className = "notice warn"; n.textContent = ""; return; }
+  n.textContent = text; n.className = "notice warn show";
+}
+
+/* ---------- 施工項目 ---------- */
+function newItem() {
+  var it = { id: ++state.seq, photos: [] };
+  ITEM_FIELDS.forEach(function (f) { it[f.key] = ""; });
+  return it;
+}
+function renderItems() {
+  var box = $("itemsBox");
+  box.innerHTML = "";
+  state.items.forEach(function (item, idx) {
+    var card = document.createElement("div");
+    card.className = "item-card";
+    var html = '<div class="item-head"><strong>施工項目 ' + (idx + 1) + "</strong>";
+    if (state.items.length > 1)
+      html += '<button type="button" class="btn-delete" data-del-item="' + idx + '">刪除這一項</button>';
+    html += "</div>";
+    ITEM_FIELDS.forEach(function (f) {
+      var fid = f.key === "title" ? "itemTitle" + idx : "item" + idx + "_" + f.key;
+      html += '<label class="field"><span>' + f.label +
+        (f.required ? ' <span class="req">＊必填</span>' : "") + "</span>" +
+        '<input type="text" id="' + fid + '" data-item="' + idx + '" data-key="' + f.key +
+        '" value="' + esc(item[f.key]) + '" placeholder="' + esc(f.placeholder) + '"></label>';
+    });
+    html += '<div class="photo-count">照片：' + item.photos.length + " 張</div>";
+    html += '<div class="photo-grid">';
+    item.photos.forEach(function (p) {
+      html += '<div class="photo-cell"><img alt="施工照片" src="' + p.dataUrl + '">' +
+        '<button type="button" class="photo-del" aria-label="刪除這張照片" data-del-photo="' +
+        idx + ":" + p.id + '">×</button>' +
+        '<div class="photo-name">' + esc(p.name) + "</div></div>";
+    });
+    html += "</div>";
+    html += '<button type="button" class="add-photo" data-add-photo="' + idx +
+      '">📷 拍照／選照片（可多選）</button>';
+    html += '<input type="file" accept="image/*" multiple class="hidden" id="file' + idx + '">';
+    card.innerHTML = html;
+    box.appendChild(card);
+  });
+  box.querySelectorAll("input[data-item]").forEach(function (inp) {
+    inp.addEventListener("input", function () {
+      state.items[Number(inp.dataset.item)][inp.dataset.key] = inp.value;
+      inp.classList.remove("invalid");
+    });
+  });
+  box.querySelectorAll("[data-del-item]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.items.splice(Number(btn.dataset.delItem), 1);
+      renderItems();
+    });
+  });
+  box.querySelectorAll("[data-del-photo]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var parts = btn.dataset.delPhoto.split(":");
+      removePhotoEntry(state.items[Number(parts[0])], Number(parts[1]));
+      renderItems();
+    });
+  });
+  box.querySelectorAll("[data-add-photo]").forEach(function (btn) {
+    btn.addEventListener("click", function () { $("file" + btn.dataset.addPhoto).click(); });
+  });
+  state.items.forEach(function (item, idx) {
+    $("file" + idx).addEventListener("change", function (ev) {
+      var files = Array.prototype.slice.call(ev.target.files || []);
+      ev.target.value = ""; /* 清空才能分批再選同一批、累積加入 */
+      if (files.length) processPhotos(idx, files);
+    });
+  });
+}
+
+/* 照片逐張壓縮：最長邊 1600px、JPEG。單張失敗不影響其他張。 */
+function compressPhoto(file) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        var w = Math.max(1, Math.round(img.naturalWidth * scale));
+        var h = Math.max(1, Math.round(img.naturalHeight * scale));
+        var canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      } catch (e) { URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
+    img.src = url;
+  });
+}
+function processPhotos(itemIdx, files) {
+  var done = 0, failed = 0, entries = [];
+  $("photoProgress").textContent = "照片處理中 0/" + files.length + "…";
+  var chain = Promise.resolve();
+  files.forEach(function (file) {
+    chain = chain.then(function () {
+      return compressPhoto(file).then(function (dataUrl) {
+        entries.push({ id: ++state.seq, name: file.name || "照片.jpg", dataUrl: dataUrl });
+      }).catch(function () { failed++; }).then(function () {
+        done++;
+        $("photoProgress").textContent = "照片處理中 " + done + "/" + files.length + "…";
+      });
+    });
+  });
+  chain.then(function () {
+    addPhotoEntries(state.items[itemIdx], entries);
+    renderItems();
+    $("photoProgress").textContent = failed
+      ? "有 " + failed + " 張照片讀不出來（可能是 HEIC 格式），其餘已加入。請把失敗的照片截圖後再選一次。"
+      : "照片已加入，共 " + state.items[itemIdx].photos.length + " 張。";
+  });
+}
+
+/* ---------- 資料收集與摘要 ---------- */
+function collectData() {
+  return {
+    project: state.project,
+    name: $("fName").value.trim(),
+    date: $("fDate").value,
+    startTime: $("fStart").value, restStart: $("fRestStart").value,
+    restEnd: $("fRestEnd").value, endTime: $("fEnd").value,
+    weather: state.weather,
+    workerCount: Number($("fWorkers").value) || 0,
+    items: state.items.map(function (it) {
+      var o = { photos: it.photos };
+      ITEM_FIELDS.forEach(function (f) { o[f.key] = (it[f.key] || "").trim(); });
+      return o;
+    }),
+    notes: $("fNotes").value.trim()
+  };
+}
+function renderSummary() {
+  var d = collectData();
+  var rows = [];
+  if (d.project) rows.push(["案名", d.project]);
+  rows.push(["填寫人", d.name || "（未填）"]);
+  rows.push(["日期", d.date || "（未填）"]);
+  rows.push(["上班／下班", (d.startTime || "—") + " ／ " + (d.endTime || "—")]);
+  rows.push(["休息", (d.restStart || "—") + " ～ " + (d.restEnd || "—")]);
+  rows.push(["天氣", d.weather || "（未選）"]);
+  rows.push(["出工人數", String(d.workerCount)]);
+  d.items.forEach(function (it, i) {
+    var parts = ITEM_FIELDS.map(function (f) { return it[f.key]; })
+      .filter(function (v) { return v; }).join("｜");
+    rows.push(["施工項目 " + (i + 1), (parts || "（未填）") + "（照片 " + it.photos.length + " 張）"]);
+  });
+  rows.push(["備註", d.notes || "（無）"]);
+  rows.push(["連結存取碼", accessKeyError(state.accessKey)
+    ? "缺少（無法送出，請用完整連結）" : "已帶入"]);
+  $("summaryBox").innerHTML = rows.map(function (r) {
+    return "<li><b>" + esc(r[0]) + "</b>" + esc(r[1]) + "</li>";
+  }).join("");
+  var errors = validateFormData(d);
+  var box = $("errorBox");
+  if (errors.length) {
+    box.className = "notice error show";
+    box.innerHTML = "還缺下面幾格，點一下直接跳過去填：" +
+      '<ul class="error-list">' + errors.map(function (e, i) {
+        return '<li><button type="button" data-err="' + i + '">' + esc(e.label) + "</button></li>";
+      }).join("") + "</ul>";
+    box.querySelectorAll("[data-err]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var e = errors[Number(btn.dataset.err)];
+        goStep(e.step);
+        var el = $(e.fieldId);
+        if (el) { el.classList.add("invalid"); el.focus(); el.scrollIntoView({ block: "center" }); }
+      });
+    });
+  } else {
+    box.className = "notice error"; box.innerHTML = "";
+  }
+  return errors;
+}
+
+/* ---------- 步驟切換 ---------- */
+function goStep(n) {
+  state.step = n;
+  [1, 2, 3].forEach(function (i) {
+    $("step" + i).classList.toggle("hidden", i !== n);
+    var dot = $("dot" + i);
+    dot.className = "step-dot" + (i === n ? " active" : i < n ? " done" : "");
+  });
+  $("backBtn").classList.toggle("hidden", n === 1);
+  $("nextBtn").textContent = n === 3 ? "確認送出" : "下一步";
+  if (n === 3) renderSummary();
+  window.scrollTo(0, 0);
+}
+
+/* ---------- 送出 ---------- */
+function submitForm() {
+  if (state.submitting || state.submitted) return;
+  var keyErr = accessKeyError(state.accessKey);
+  if (keyErr) {
+    showKeyBanner();
+    showNotice("這個連結不完整，缺少存取碼，無法送出。請改用主管傳給你的完整連結開啟，不要自己改連結。");
+    $("keyBanner").scrollIntoView({ block: "center" });
+    return;
+  }
+  var errors = renderSummary();
+  if (errors.length) {
+    showNotice("還有必填欄位沒填，請看下方紅色清單，點一下跳過去填。");
+    $("errorBox").scrollIntoView({ block: "center" });
+    return;
+  }
+  showNotice("");
+  var d = collectData();
+  var payload = {
+    source: "line-liff-form",
+    accessKey: state.accessKey,
+    project: d.project, name: d.name, date: d.date,
+    startTime: d.startTime, restStart: d.restStart, restEnd: d.restEnd, endTime: d.endTime,
+    weather: d.weather, workerCount: d.workerCount, notes: d.notes,
+    items: d.items.map(function (it) {
+      var o = { photos: it.photos.map(function (p) {
+        return { name: p.name, mimeType: "image/jpeg",
+                 dataBase64: p.dataUrl.split(",")[1] || "" };
+      }) };
+      ITEM_FIELDS.forEach(function (f) { o[f.key] = it[f.key]; });
+      return o;
+    }),
+    submittedAt: new Date().toISOString()
+  };
+  state.submitting = true;
+  $("nextBtn").disabled = true; $("backBtn").disabled = true;
+  $("failBox").className = "notice error"; $("failBox").innerHTML = "";
+  var photoTotal = d.items.reduce(function (s, it) { return s + it.photos.length; }, 0);
+  $("submitProgress").textContent = "送出中…（含 " + photoTotal + " 張照片，請不要關閉畫面）";
+  /* text/plain 避免 CORS preflight；Apps Script 端以 JSON 字串解析 */
+  fetch(CONFIG.SUBMIT_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  }).then(function (res) {
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.text();
+  }).then(function () {
+    state.submitting = false; state.submitted = true;
+    try { localStorage.setItem("constructionFormName", d.name); } catch (e) {}
+    [1, 2, 3].forEach(function (i) { $("step" + i).classList.add("hidden"); });
+    $("successBox").classList.remove("hidden");
+    $("navBar").classList.add("hidden");
+    $("successText").textContent = d.date + "「" + (d.project || "施工紀錄") + "」已送出，謝謝 " + d.name + "。";
+    window.scrollTo(0, 0);
+  }).catch(function () {
+    state.submitting = false;
+    $("nextBtn").disabled = false; $("backBtn").disabled = false;
+    $("submitProgress").textContent = "";
+    var fb = $("failBox");
+    fb.className = "notice error show";
+    fb.innerHTML = "送出失敗，資料都還在，沒有消失。請檢查網路後再按一次。" +
+      '<button type="button" class="btn-reminder" id="retryBtn">重新送出</button>';
+    $("retryBtn").addEventListener("click", submitForm);
+    fb.scrollIntoView({ block: "center" });
+  });
+}
+
+/* 缺存取碼的黃色提醒橫幅 */
+function showKeyBanner() {
+  var b = $("keyBanner");
+  if (!accessKeyError(state.accessKey)) {
+    b.className = "notice warn"; b.textContent = ""; return;
+  }
+  b.textContent = "⚠️ 這個連結不完整，缺少存取碼，填完也無法送出。" +
+    "請改用主管傳給你的完整連結開啟（存取碼在連結裡，你不用打任何東西），不要自己改連結。";
+  b.className = "notice warn show";
+}
+
+/* ---------- 初始化 ---------- */
+function init() {
+  state.project = String(getQueryParam(location.search, "project") || "").trim();
+  state.accessKey = parseAccessKey(location.search);
+  showKeyBanner();
+  if (state.project) {
+    var banner = $("projectBanner");
+    banner.textContent = "🏗️ " + state.project;
+    banner.style.display = "block";
+  }
+  $("fDate").value = todayStr();
+  try {
+    var saved = localStorage.getItem("constructionFormName");
+    if (saved) $("fName").value = saved;
+  } catch (e) {}
+  $("fName").addEventListener("input", function () {
+    $("fName").classList.remove("invalid");
+    try { localStorage.setItem("constructionFormName", $("fName").value.trim()); } catch (e) {}
+  });
+  document.querySelectorAll("[data-now]").forEach(function (btn) {
+    btn.addEventListener("click", function () { $(btn.dataset.now).value = nowTimeStr(); });
+  });
+  var wbox = $("weatherBox");
+  WEATHERS.forEach(function (w) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = w;
+    b.addEventListener("click", function () {
+      state.weather = state.weather === w ? "" : w;
+      wbox.querySelectorAll("button").forEach(function (x) {
+        x.classList.toggle("selected", x.textContent === state.weather);
+      });
+    });
+    wbox.appendChild(b);
+  });
+  $("workerMinus").addEventListener("click", function () {
+    $("fWorkers").value = Math.max(0, (Number($("fWorkers").value) || 0) - 1);
+  });
+  $("workerPlus").addEventListener("click", function () {
+    $("fWorkers").value = (Number($("fWorkers").value) || 0) + 1;
+  });
+  state.items = [newItem()];
+  renderItems();
+  $("addItemBtn").addEventListener("click", function () {
+    state.items.push(newItem()); renderItems();
+    var cards = document.querySelectorAll(".item-card");
+    cards[cards.length - 1].scrollIntoView({ block: "start" });
+  });
+  $("backBtn").addEventListener("click", function () {
+    if (!state.submitting && state.step > 1) goStep(state.step - 1);
+  });
+  $("nextBtn").addEventListener("click", function () {
+    if (state.step === 1) {
+      var d = collectData();
+      var errs = validateFormData(d).filter(function (e) { return e.step === 1; });
+      if (errs.length) {
+        showNotice(errs[0].label + "，填好再按下一步。");
+        var el = $(errs[0].fieldId);
+        if (el) { el.classList.add("invalid"); el.focus(); }
+        return;
+      }
+      showNotice(""); goStep(2);
+    } else if (state.step === 2) {
+      goStep(3);
+    } else {
+      submitForm();
+    }
+  });
+  $("againBtn").addEventListener("click", function () {
+    state.submitted = false; state.weather = "";
+    state.items = [newItem()]; renderItems();
+    ["fStart", "fRestStart", "fRestEnd", "fEnd", "fNotes"].forEach(function (id) { $(id).value = ""; });
+    $("fDate").value = todayStr(); $("fWorkers").value = "1";
+    $("weatherBox").querySelectorAll("button").forEach(function (x) { x.classList.remove("selected"); });
+    $("successBox").classList.add("hidden");
+    $("navBar").classList.remove("hidden");
+    $("nextBtn").disabled = false; $("backBtn").disabled = false;
+    $("submitProgress").textContent = "";
+    goStep(1);
+  });
+  initLiff();
+}
+
+/* LIFF：有 LIFF_ID 才初始化；任何失敗都不擋填寫 */
+function initLiff() {
+  if (!CONFIG.LIFF_ID || typeof liff === "undefined") return;
+  liff.init({ liffId: CONFIG.LIFF_ID }).then(function () {
+    if (!liff.isInClient()) return null;
+    return liff.getProfile();
+  }).then(function (profile) {
+    if (profile && profile.displayName && !$("fName").value.trim()) {
+      $("fName").value = profile.displayName;
+      try { localStorage.setItem("constructionFormName", profile.displayName); } catch (e) {}
+    }
+  }).catch(function () { /* LIFF 失敗就當一般網頁用，不顯示錯誤嚇工人 */ });
+}
+
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
