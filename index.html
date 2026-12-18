@@ -410,21 +410,21 @@ function renderItems() {
   });
 }
 
-/* 照片逐張壓縮：最長邊 1600px、JPEG。單張失敗不影響其他張。 */
+/* 照片壓縮：最長邊 1280px、JPEG 0.72（傳送快、工地照片夠清楚）。單張失敗不影響其他張。 */
 function compressPhoto(file) {
   return new Promise(function (resolve, reject) {
     var url = URL.createObjectURL(file);
     var img = new Image();
     img.onload = function () {
       try {
-        var scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        var scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
         var w = Math.max(1, Math.round(img.naturalWidth * scale));
         var h = Math.max(1, Math.round(img.naturalHeight * scale));
         var canvas = document.createElement("canvas");
         canvas.width = w; canvas.height = h;
         canvas.getContext("2d").drawImage(img, 0, 0, w, h);
         URL.revokeObjectURL(url);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
       } catch (e) { URL.revokeObjectURL(url); reject(e); }
     };
     img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
