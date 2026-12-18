@@ -576,7 +576,8 @@ function submitForm() {
   }).then(function (res) {
     if (!res.ok) throw new Error("HTTP " + res.status);
     return res.text();
-  }).then(function () {
+  }).then(function (txt) {
+    try { var j = JSON.parse(txt); if (j && j.ok === false) throw new Error(j.error || "rejected"); } catch (e) { if (e && e.message && e.message !== "rejected" && txt.indexOf('"ok":false') === -1) { /* 非 JSON 回應視為成功（舊端點） */ } else if (txt.indexOf('"ok":false') !== -1) throw e; }
     state.submitting = false; state.submitted = true;
     try { localStorage.setItem("constructionFormName", d.name); } catch (e) {}
     [1, 2, 3].forEach(function (i) { $("step" + i).classList.add("hidden"); });
