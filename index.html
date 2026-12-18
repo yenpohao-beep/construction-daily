@@ -167,6 +167,7 @@
 
   <div class="notice warn" id="keyBanner" role="alert"></div>
   <div class="notice warn" id="topNotice" role="alert"></div>
+  <div class="notice warn" id="draftBar" role="status"></div>
 
   <!-- Step 1 -->
   <section class="card" id="step1">
@@ -580,6 +581,8 @@ function submitForm() {
     try { var j = JSON.parse(txt); if (j && j.ok === false) throw new Error(j.error || "rejected"); } catch (e) { if (e && e.message && e.message !== "rejected" && txt.indexOf('"ok":false') === -1) { /* 非 JSON 回應視為成功（舊端點） */ } else if (txt.indexOf('"ok":false') !== -1) throw e; }
     state.submitting = false; state.submitted = true;
     try { localStorage.setItem("constructionFormName", d.name); } catch (e) {}
+    try { localStorage.removeItem(draftKey()); } catch (e) {}
+    showDraftBar("");
     [1, 2, 3].forEach(function (i) { $("step" + i).classList.add("hidden"); });
     $("successBox").classList.remove("hidden");
     $("navBar").classList.add("hidden");
@@ -607,6 +610,78 @@ function showKeyBanner() {
   b.textContent = "⚠️ 這個連結不完整，缺少存取碼，填完也無法送出。" +
     "請改用主管傳給你的完整連結開啟（存取碼在連結裡，你不用打任何東西），不要自己改連結。";
   b.className = "notice warn show";
+}
+
+/* ---------- 當日暫存：填到哪存到哪，關掉重開還在；送出成功自動清除 ---------- */
+function draftKey() { return "constructionDraft:" + (state.project || ""); }
+var draftTimer = null;
+function saveDraft() {
+  if (state.submitted) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(function () {
+    try {
+      var d = collectData();
+      d.step = state.step; d.savedAt = new Date().toISOString();
+      localStorage.setItem(draftKey(), JSON.stringify(d));
+      showDraftBar("已暫存 " + nowTimeStr() + "，可以先關掉，下班再回來填完送出。");
+    } catch (e) {
+      /* 照片太多超過瀏覽器暫存上限：改存不含照片版，至少文字不丟 */
+      try {
+        var d2 = collectData();
+        d2.items.forEach(function (it) { it.photos = []; });
+        d2.step = state.step; d2.savedAt = new Date().toISOString(); d2.photosDropped = true;
+        localStorage.setItem(draftKey(), JSON.stringify(d2));
+        showDraftBar("照片太多暫存不下，文字已暫存；照片請送出前再加。");
+      } catch (e2) { showDraftBar("暫存失敗，請不要關閉畫面，填完直接送出。"); }
+    }
+  }, 400);
+}
+function showDraftBar(text) {
+  var b = $("draftBar");
+  if (!text) { b.className = "notice warn"; b.innerHTML = ""; return; }
+  b.innerHTML = "💾 " + esc(text) +
+    ' <button type="button" class="btn-reminder" id="clearDraftBtn">清除暫存重填</button>';
+  b.className = "notice warn show";
+  $("clearDraftBtn").addEventListener("click", function () {
+    try { localStorage.removeItem(draftKey()); } catch (e) {}
+    location.reload();
+  });
+}
+function restoreDraft() {
+  var raw = null;
+  try { raw = localStorage.getItem(draftKey()); } catch (e) {}
+  if (!raw) return false;
+  var d;
+  try { d = JSON.parse(raw); } catch (e) { return false; }
+  if (!d || d.date !== todayStr()) {
+    try { localStorage.removeItem(draftKey()); } catch (e) {}
+    return false;
+  }
+  if (d.name) $("fName").value = d.name;
+  $("fDate").value = d.date;
+  $("fStart").value = d.startTime || ""; $("fRestStart").value = d.restStart || "";
+  $("fRestEnd").value = d.restEnd || ""; $("fEnd").value = d.endTime || "";
+  $("fWorkers").value = d.workerCount || 1;
+  $("fNotes").value = d.notes || "";
+  state.weather = d.weather || "";
+  $("weatherBox").querySelectorAll("button").forEach(function (x) {
+    x.classList.toggle("selected", x.textContent === state.weather);
+  });
+  if (d.items && d.items.length) {
+    state.items = d.items.map(function (it) {
+      var o = newItem();
+      ITEM_FIELDS.forEach(function (f) { o[f.key] = it[f.key] || ""; });
+      o.photos = (it.photos || []).map(function (p) {
+        return { id: ++state.seq, name: p.name || "照片.jpg", dataUrl: p.dataUrl };
+      }).filter(function (p) { return p.dataUrl; });
+      return o;
+    });
+  }
+  renderItems();
+  showDraftBar("已恢復今天的暫存" + (d.photosDropped ? "（照片未暫存，請重新加入）" : "") +
+    "，繼續填完再按確認送出。");
+  if (d.step && d.step > 1) goStep(Math.min(3, d.step));
+  return true;
 }
 
 /* ---------- 初始化 ---------- */
@@ -687,6 +762,13 @@ function init() {
     $("nextBtn").disabled = false; $("backBtn").disabled = false;
     $("submitProgress").textContent = "";
     goStep(1);
+  });
+  /* 暫存：任何輸入/點選後自動存；先恢復今天的暫存 */
+  restoreDraft();
+  document.addEventListener("input", saveDraft);
+  document.addEventListener("change", saveDraft);
+  document.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("button")) setTimeout(saveDraft, 50);
   });
   initLiff();
 }
